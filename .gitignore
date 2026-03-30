@@ -39,3 +39,5 @@ next-env.d.ts
 /data/submissions.json
 /public/uploads/*
 !/public/uploads/.gitkeep
+
+.vercel

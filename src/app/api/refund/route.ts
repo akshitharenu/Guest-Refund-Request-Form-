@@ -1,27 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
-import { v4 as uuidv4 } from "uuid";
+import crypto from "crypto";
 
 const isVercel = process.env.VERCEL === "1";
 const DATA_FILE = isVercel
-  ? path.join("/tmp", "submissions.json")
+  ? "/tmp/submissions.json"
   : path.join(process.cwd(), "data", "submissions.json");
 const UPLOAD_DIR = isVercel
-  ? path.join("/tmp", "uploads")
+  ? "/tmp/uploads"
   : path.join(process.cwd(), "public", "uploads");
 
 function ensureDirectories() {
-  const dataDir = path.dirname(DATA_FILE);
-  if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+  if (!isVercel) {
+    const dataDir = path.dirname(DATA_FILE);
+    if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+  }
   if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 }
 
 function readSubmissions(): Record<string, unknown>[] {
-  ensureDirectories();
-  if (!fs.existsSync(DATA_FILE)) return [];
-  const raw = fs.readFileSync(DATA_FILE, "utf-8");
-  return JSON.parse(raw);
+  try {
+    if (!fs.existsSync(DATA_FILE)) return [];
+    const raw = fs.readFileSync(DATA_FILE, "utf-8");
+    return JSON.parse(raw);
+  } catch {
+    return [];
+  }
 }
 
 function writeSubmissions(data: Record<string, unknown>[]) {
@@ -41,38 +46,58 @@ export async function POST(req: NextRequest) {
     const additionalDetails = formData.get("additionalDetails") as string;
     const file = formData.get("file") as File | null;
 
-    // Validation
-    if (!fullName || !email || !bookingReference || !bookingDate || !refundReason || !additionalDetails) {
-      return NextResponse.json({ error: "All required fields must be filled" }, { status: 400 });
+    if (
+      !fullName ||
+      !email ||
+      !bookingReference ||
+      !bookingDate ||
+      !refundReason ||
+      !additionalDetails
+    ) {
+      return NextResponse.json(
+        { error: "All required fields must be filled" },
+        { status: 400 }
+      );
     }
 
     let fileUrl: string | null = null;
     let fileName: string | null = null;
 
-    // Handle file upload
     if (file && file.size > 0) {
       const maxSize = 10 * 1024 * 1024;
       if (file.size > maxSize) {
-        return NextResponse.json({ error: "File must be under 10MB" }, { status: 400 });
+        return NextResponse.json(
+          { error: "File must be under 10MB" },
+          { status: 400 }
+        );
       }
 
-      const allowedTypes = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+      const allowedTypes = [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "application/pdf",
+      ];
       if (!allowedTypes.includes(file.type)) {
-        return NextResponse.json({ error: "Only JPG, PNG, WebP, and PDF files are allowed" }, { status: 400 });
+        return NextResponse.json(
+          { error: "Only JPG, PNG, WebP, and PDF files are allowed" },
+          { status: 400 }
+        );
       }
 
       const fileExt = file.name.split(".").pop();
-      const uniqueName = `${Date.now()}-${uuidv4().slice(0, 8)}.${fileExt}`;
+      const uniqueName = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${fileExt}`;
 
+      ensureDirectories();
       const buffer = Buffer.from(await file.arrayBuffer());
       const filePath = path.join(UPLOAD_DIR, uniqueName);
       fs.writeFileSync(filePath, buffer);
 
-      fileUrl = `/uploads/${uniqueName}`;
+      fileUrl = isVercel ? null : `/uploads/${uniqueName}`;
       fileName = file.name;
     }
 
-    const id = uuidv4();
+    const id = crypto.randomUUID();
     const submission = {
       id,
       full_name: fullName,
@@ -93,6 +118,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(submission, { status: 201 });
   } catch (err) {
     console.error("Submission error:", err);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    const message = err instanceof Error ? err.message : "Internal server error";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
