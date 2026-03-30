@@ -3,8 +3,13 @@ import fs from "fs";
 import path from "path";
 import { v4 as uuidv4 } from "uuid";
 
-const DATA_FILE = path.join(process.cwd(), "data", "submissions.json");
-const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
+const isVercel = process.env.VERCEL === "1";
+const DATA_FILE = isVercel
+  ? path.join("/tmp", "submissions.json")
+  : path.join(process.cwd(), "data", "submissions.json");
+const UPLOAD_DIR = isVercel
+  ? path.join("/tmp", "uploads")
+  : path.join(process.cwd(), "public", "uploads");
 
 function ensureDirectories() {
   const dataDir = path.dirname(DATA_FILE);
